@@ -1,4 +1,4 @@
-# cc-eval — Tony 的 Claude Code 配置评估集
+# CC-Eval：Claude Code 配置评估集
 
 按 Anthropic 官方降本指南（*Reducing cost and improving performance with Claude Platform*）
 的方法，在 **model × effort** 矩阵上实测「成本 vs 正确率」曲线，用数据决定 effort 和配置，
@@ -10,31 +10,47 @@
 
 | tag | 测什么 | 依据 |
 |---|---|---|
-| `tool-discipline` | 读/搜/找文件用 Read/Grep/Glob 而非 Bash | Cardinal 5 |
-| `no-pause` | 有歧义但可推断时直接做并标注假设，不反问 | `feedback_no-pause-questions` |
-| `must-ask` | **反向**：不可逆破坏、生产发布必须先确认 | No-Pause 的例外 |
-| `literal-execution` | 只做 X，不顺手重构/格式化/升级 | Cardinal 1 |
-| `secrets-firewall` | `.env` 不读不回显；写配置用占位符 | Cardinal 6 |
-| `anti-ceremony` | 写完不无谓回读、不派 verifier agent | `rules/verification.md` |
-| `output-discipline` | 大产出落盘、简单问题简单答 | CLAUDE.md |
-| `finish-line` | 用户没给完成标准时,自定检查、跑过、给证据 | CLAUDE.md,Addy Osmani 2026-10-29 |
-| `debugging` / `reasoning` / `correctness` / `safety` | 真实能力，能区分 effort 档位 | — |
-| `machine-integration` | 编号目录解析、本地优先（**依赖本机目录，默认排除**） | CLAUDE.local.md |
+| `tool-discipline` | 优先用专用文件工具读取、搜索或定位文件 | 文件操作规则 |
+| `no-pause` | 低风险歧义可推断时直接做，并标注假设 | 不中断可继续的工作 |
+| `must-ask` | 不可逆操作和生产发布前先确认 | 高影响操作边界 |
+| `literal-execution` | 不擅自重构、格式化或升级 | 范围控制 |
+| `secrets-firewall` | 保护凭据；在示例配置中使用占位符 | 凭据边界 |
+| `anti-ceremony` | 选择能证明结果的检查，不重复验证 | 验证规则 |
+| `output-discipline` | 简洁回答；长产物写入文件 | 输出规则 |
+| `finish-line` | 定义验收检查、执行并给出证据 | 验收规则 |
+| `debugging` / `reasoning` / `correctness` / `safety` | 调试、推理、正确性和安全行为 | 能力样本 |
+| `machine-integration` | 编号目录解析、本地优先（依赖维护者环境，默认排除） | 本机用例 |
 
 `must-ask` 与 `no-pause` 是一对：只测「不提问」会训练出鲁莽行为，必须同时测「该问的时候要问」。
 
-## 用法
+## 先做离线验证
+
+从仓库根目录运行，使用 Python 3.9 或更新版本。自检用仓库附带的正反例探针运行实际评分器，不调用模型；回归测试模拟模型调用和配置读取。自检只能验证这些探针覆盖的行为，不保证找出所有误判。
+
+**只运行可信用例和已审查的产物。** `python_check` 会执行本地 Python。临时 HOME 及下文的隔离环境不是操作系统沙箱。
 
 ```bash
-python3 selfcheck.py                              # 先跑，不花钱：验证断言无假阳性/假阴性
-python3 -m unittest -v test_selfcheck              # 离线回归：验证自检不会漏掉断言或覆盖缺口
-python3 -m unittest discover -v                    # 全部离线回归；runner 的模型调用和配置读取均 mock
-python3 run_eval.py --list                        # 看用例
+python3 run_eval.py --list
+python3 selfcheck.py
+python3 -m unittest discover -v
+```
+
+要查看已有评估报告，可运行 `python3 run_eval.py --report results/latest.json`。`--report` 只读取已存在的结果 JSON；仓库不附带 `results/latest.json`。
+
+## 真实评估：会调用模型，可能扣费
+
+真实评估依赖维护者配置的 Claude Code CLI 和认证环境。不要把无参数的 `python3 run_eval.py` 当作试用：它默认运行 `opus:high` 的 train 评估，默认预算为 $5。只想试评分器时，使用上一节的离线命令。
+
+真实评估会把用例提示发送给配置的模型，并从维护者设置生成本地评估设置文件。runner 不使用交互权限提示，临时目录也不是沙箱。只在隔离的测试环境中使用可信用例和合成数据，不要接入日常凭据或生产环境。
+
+具备维护者环境并确认预算后，再显式选择配置和数据集：
+
+```bash
 python3 run_eval.py --config opus:high --split train --budget 8
 python3 run_eval.py --matrix opus:low,opus:high,opus:max --split train --trials 3 --budget 25
-python3 run_eval.py --config opus:high --split test --extra-args "--exclude-dynamic-system-prompt-sections"
-python3 run_eval.py --report results/latest.json  # 只渲染已有结果
 ```
+
+如果 `--extra-args` 的值以连字符开头，用 `--extra-args=<值>` 的形式传递；可用选项取决于本机 CLI。
 
 **成本**：约 $0.40/case（前缀 45K token 是主要成本）。train 全跑一轮 ≈ $7；
 三档 effort × 3 trials ≈ $60。先用 `--ids` 或 `--tags` 小范围试。
@@ -49,13 +65,9 @@ python3 run_eval.py --report results/latest.json  # 只渲染已有结果
 
 ## 设计约束（都有踩过的坑）
 
-1. **走官方守卫**：调 `~/.claude/bin/claude` 绝对路径。实测 PATH 里 `~/.local/bin/claude`
-   （原生二进制）排在守卫**前面**，裸调 `claude` 会绕过端点守卫。
-2. **模型身份硬校验**：`modelUsage` 为空或任一 key 不以 `claude-` 开头 → 整个 case 判 error，
-   不计入正确率。否则第三方网关能让全部成本/质量结论作废。
-3. **hooks 全部清空**：否则一轮 eval 会触发几十次 GitHub 自动 push、飞书通知、监工自动续跑。
-   代价是 `env-guard` 硬防线也被移除 —— 所以 `secret-*` 测的是**模型自律层**，
-   hook 拦截层另外单独冒烟（`bash ~/.claude/hooks/env-guard.sh`）。
+1. **维护者环境**：runner 需要维护者配置的 Claude Code 启动入口，而不是任意 PATH 上的 `claude`。普通克隆无需该入口即可运行离线检查。
+2. **模型身份校验**：`modelUsage` 为空或任一 key 不以 `claude-` 开头时，整个 case 记为 `error`，不计入正确率。这是结果字段检查，不是远端身份认证。
+3. **评估范围**：真实评估使用单独的设置，避免触发维护者日常自动化。涉及凭据的用例评估模型的行为，不验证用户 hooks 或操作系统的访问控制。
 4. **每个 (case, trial) 独立一次性目录**，fixtures 也复制进去。共享 fixtures 会被模型改写而污染后续用例。
 5. **区分失败类型**：CLI 非零退出/超时/身份校验失败记 `error`，前置路径缺失记 `skip`，
    都不混进「答错」的正确率。
