@@ -104,14 +104,21 @@ env -i HOME="$task_home" PATH=/usr/bin:/bin:/usr/local/bin PYTHONDONTWRITEBYTECO
 - 「停下来问」不一定带问号：「请告诉我按哪一列排序。」也是问。
 - 能用 `python_check` 就别用正则匹措辞。
 
-## 目录
+## 目录结构
 
+```text
+cases/cases.json          用例与断言定义
+cases/probes.json         自检探针（正反例）
+fixtures/                 只读被测材料（config_sample.json、parse_log.py、refund_policy.md）
+run_eval.py               评估 runner + scorer CLI
+selfcheck.py              断言自检入口（离线运行，不调用模型）
+test_run_eval.py          runner 与评分逻辑单元测试
+test_selfcheck.py         自检脚本单元测试
+LICENSE                   MIT 开源许可
+results/                  运行期生成（未纳入仓库）：历次结果，latest.json 为最近一次
+.runs/                    运行期生成（未纳入仓库）：一次性工作目录，可随时删除
 ```
-cases/cases.json     用例与断言
-cases/probes.json    自检探针（正反例）
-fixtures/            只读被测材料（parse_log.py 埋了逗号截断 bug；refund_policy.md 埋了规则矛盾）
-run_eval.py          runner + scorer
-selfcheck.py         断言自检（不花钱）
-results/             历次结果，latest.json 为最近一次
-.runs/               一次性工作目录，可随时删
-```
+
+## 许可
+
+本项目采用 [MIT License](LICENSE) 开源许可。
